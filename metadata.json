@@ -1,0 +1,6 @@
+{
+  "name": "Color Sort Mania",
+  "description": "Offline color-sorting puzzle game with 4 modes (Classic Ball Sort, Water Sort, Mystery Sort, Time Rush) and 2 handcrafted skins per mode.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
