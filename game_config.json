@@ -5,7 +5,7 @@
     "bannerEnabled": true,
     "interstitialEnabled": true,
     "rewardedEnabled": true,
-    "useTestAdsInDebug": true,
+    "useTestAdsInDebug": false,
     "bannerUnitId": "ca-app-pub-9383727861110533/5474063077",
     "interstitialUnitId": "ca-app-pub-9383727861110533/8570999703",
     "rewardedUnitId": "ca-app-pub-9383727861110533/1503028477",
