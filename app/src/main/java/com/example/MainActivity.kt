@@ -104,8 +104,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.game.AdOverlayDialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.game.AdMobBannerSlot
+import com.example.game.AdMobManager
 import com.example.game.AdPillButton
+import com.example.game.findActivity
 import com.example.game.ArtBottleRenderer.drawArtMiniPreview
 import com.example.game.ArtSculpture
 import com.example.game.CandySagaMapScreen
@@ -130,6 +133,7 @@ import com.example.game.InviteFriendsModal
 import com.example.game.ModalScrim
 import com.example.game.NavyBottom
 import com.example.game.NavyTop
+import com.example.game.RemoteConfigManager
 import com.example.game.SecondaryPillButton
 import com.example.game.SpinWheelModal
 import com.example.game.SuccessGreen
@@ -161,12 +165,10 @@ private sealed class ActiveModal {
   data class Win(val result: WinResult, val baseCoins: Int, val doubled: Boolean) : ActiveModal()
 }
 
-private class PendingAd(val isRewarded: Boolean, val onResult: (Boolean) -> Unit)
-
 /**
  * 100% Native Jetpack Compose Color Sort Mania app.
  * Zero WebView / zero Chromium errors, 60fps Compose Canvas rendering,
- * procedural AudioTrack sound engine, and exact AdMob-ready bridge gating.
+ * procedural AudioTrack sound engine, and Google AdMob integration.
  *
  * (The standalone offline HTML5/WebView package remains intact in app/src/main/assets/www/.)
  */
@@ -191,7 +193,12 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
 
   val storage = remember { GameStorage(context) }
   val audio = remember { GameAudio(context, storage) }
-  val adConfig = remember { GameConfig.AD_DEFAULTS }
+  val remoteConfigManager = remember { RemoteConfigManager(context) }
+  val liveConfig by remoteConfigManager.config.collectAsStateWithLifecycle()
+  val adConfig = liveConfig.adConfig
+  val adMobManager = remember { AdMobManager(context, adConfig) }
+  val adsSdkReady by adMobManager.sdkInitialized.collectAsStateWithLifecycle()
+  val activity = remember(context) { context.findActivity() }
 
   var save by remember { mutableStateOf(storage.get()) }
   var screen by remember { mutableStateOf(AppScreen.SPLASH) }
@@ -200,8 +207,9 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
   var activeModeId by remember { mutableStateOf(save.lastMode) }
   var mapLimit by remember { mutableIntStateOf(60) }
   var bannerVisible by remember { mutableStateOf(false) }
+  var bannerHeight by remember { mutableStateOf(0.dp) }
   var modal by remember { mutableStateOf<ActiveModal>(ActiveModal.None) }
-  var pendingAd by remember { mutableStateOf<PendingAd?>(null) }
+  var adShowing by remember { mutableStateOf(false) }
   var lastRewardedAt by remember { mutableStateOf(0L) }
   var toastMsg by remember { mutableStateOf<String?>(null) }
   var appPaused by remember { mutableStateOf(false) }
@@ -257,27 +265,49 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
   }
 
   fun requestRewarded(onEarned: () -> Unit) {
-    if (!adConfig.adsEnabled) return
+    if (!adConfig.rewardedEnabled) return
+    if (!storage.canShowRewardedToday(adConfig) || !adMobManager.canShowRewardedInSession()) {
+      showToast("Daily ad limit reached. Try tomorrow!")
+      return
+    }
+    if (!adMobManager.isRewardedReady()) {
+      adMobManager.preloadRewarded()
+      showToast("Ad not ready, try again")
+      return
+    }
+    adShowing = true
     audio.setPaused(true)
-    pendingAd = PendingAd(isRewarded = true) { earned ->
-      pendingAd = null
+    adMobManager.showRewarded(activity) { earned ->
+      adShowing = false
       audio.setPaused(appPaused)
       if (earned) {
+        storage.recordRewardedShown()
+        save = storage.get()
         lastRewardedAt = System.currentTimeMillis()
         onEarned()
       } else {
-        showToast("Ad not ready, try again")
+        showToast("Finish the ad to claim reward")
       }
     }
   }
 
   fun maybeShowInterstitial(completedLevel: Int, after: () -> Unit) {
-    if (storage.recordInterstitialWinAndShouldShow(completedLevel, lastRewardedAt, adConfig)) {
+    if (adMobManager.canShowInterstitialInSession() &&
+      storage.recordInterstitialWinAndShouldShow(completedLevel, lastRewardedAt, adConfig)
+    ) {
       save = storage.get()
-      audio.setPaused(true)
-      pendingAd = PendingAd(isRewarded = false) {
-        pendingAd = null
-        audio.setPaused(appPaused)
+      if (adMobManager.isInterstitialReady()) {
+        adShowing = true
+        audio.setPaused(true)
+        adMobManager.showInterstitial(activity) {
+          storage.recordInterstitialShown()
+          save = storage.get()
+          adShowing = false
+          audio.setPaused(appPaused)
+          after()
+        }
+      } else {
+        adMobManager.preloadInterstitial()
         after()
       }
     } else {
@@ -296,9 +326,13 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
         }
         Lifecycle.Event.ON_RESUME -> {
           appPaused = false
-          audio.setPaused(pendingAd != null)
+          audio.setPaused(adShowing)
+          remoteConfigManager.refresh()
         }
-        Lifecycle.Event.ON_DESTROY -> audio.release()
+        Lifecycle.Event.ON_DESTROY -> {
+          adMobManager.release()
+          audio.release()
+        }
         else -> Unit
       }
     }
@@ -307,8 +341,8 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
   }
 
   // Shared preview animation clock (Home & Skins)
-  LaunchedEffect(screen, appPaused, pendingAd) {
-    if ((screen == AppScreen.HOME || screen == AppScreen.SKINS) && !appPaused && pendingAd == null) {
+  LaunchedEffect(screen, appPaused, adShowing) {
+    if ((screen == AppScreen.HOME || screen == AppScreen.SKINS) && !appPaused && !adShowing) {
       var lastNs = 0L
       while (true) {
         withFrameNanos { ns ->
@@ -321,17 +355,25 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
     }
   }
 
-  // Splash auto-advance (~1.25s) and show banner on first Home visit
+  // Keep AdMobManager synced whenever GitHub remote config updates
+  LaunchedEffect(adConfig) {
+    adMobManager.updateConfig(adConfig)
+    if (adConfig.adsEnabled) adMobManager.initialize()
+  }
+
+  // Sync live GitHub config & advance splash (~1.25s)
   LaunchedEffect(Unit) {
+    remoteConfigManager.refresh(force = true)
+    if (adConfig.adsEnabled) adMobManager.initialize()
     delay(1250L)
     if (screen == AppScreen.SPLASH) {
       screen = AppScreen.HOME
-      if (adConfig.adsEnabled) bannerVisible = true
+      bannerVisible = true
     }
   }
 
   // Android back button handling
-  BackHandler(enabled = pendingAd == null) {
+  BackHandler(enabled = !adShowing) {
     when {
       modal != ActiveModal.None -> { modal = ActiveModal.None; runCatching { audio.playTap() } }
       screen == AppScreen.GAME -> navigateTo(AppScreen.MAP, force = true)
@@ -345,7 +387,6 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
     }
   }
 
-  val bannerHeight = if (bannerVisible && adConfig.adsEnabled) 60.dp else 0.dp
   val navBottomInset = WindowInsets.navigationBars
   val topSafeInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
 
@@ -427,7 +468,7 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
         mode = GameConfig.getMode(activeModeId),
         save = save,
         selectedSkinId = storage.selectedSkin(activeModeId),
-        adsEnabled = adConfig.adsEnabled,
+        adsEnabled = adConfig.rewardedEnabled,
         animTime = animTime,
         onBack = { navigateTo(AppScreen.MAP, force = true) },
         onSelect = { skinId ->
@@ -468,7 +509,7 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
         Box(Modifier.fillMaxSize()) {
           GameBoardCanvas(
             controller = boardController,
-            paused = appPaused || pendingAd != null || modal != ActiveModal.None,
+            paused = appPaused || adShowing || modal != ActiveModal.None,
             colorBlind = save.settings.colorBlind,
             topReservePx = statusTopPx,
             bottomReservePx = bottomResPx,
@@ -562,8 +603,8 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
               Spacer(Modifier.height(10.dp))
               Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 TactilePillButton(
-                  text = if (adConfig.adsEnabled) "Reveal All" else "Reveal All (${GameConfig.COIN_REVEAL_ALL})",
-                  icon = if (adConfig.adsEnabled) Icons.Filled.Visibility else Icons.Filled.Visibility,
+                  text = if (adConfig.rewardedEnabled) "Reveal All" else "Reveal All (${GameConfig.COIN_REVEAL_ALL})",
+                  icon = if (adConfig.rewardedEnabled) Icons.Filled.Visibility else Icons.Filled.Visibility,
                   height = 48.dp,
                   gradient = listOf(Color(0xFFC084FC), Color(0xFF9333EA)),
                   edgeColor = Color(0xFF6B21A8),
@@ -571,7 +612,7 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
                   modifier = Modifier.widthIn(min = 160.dp),
                   onClick = {
                     audio.playTap()
-                    if (adConfig.adsEnabled) {
+                    if (adConfig.rewardedEnabled) {
                       requestRewarded { boardController.revealAll() }
                     } else {
                       if (!storage.spendCoins(GameConfig.COIN_REVEAL_ALL)) {
@@ -598,7 +639,7 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
                 label = "Undo",
                 icon = Icons.AutoMirrored.Filled.Undo,
                 badge = if (boardController.undosLeft > 0) boardController.undosLeft.toString() else "+",
-                badgeAd = boardController.undosLeft <= 0 && adConfig.adsEnabled,
+                badgeAd = boardController.undosLeft <= 0 && adConfig.rewardedEnabled,
                 lightTheme = light,
                 modifier = Modifier.weight(1f),
                 onClick = {
@@ -704,20 +745,16 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
       )
     }
 
-    // Bottom Test Banner Ad slot (always visible from Home onward when ads enabled)
-    if (bannerVisible && adConfig.adsEnabled) {
-      Box(
+    // Bottom AdMob Banner slot (controlled from GameControls.BANNER_AD_ENABLED)
+    if (bannerVisible && adConfig.bannerEnabled) {
+      AdMobBannerSlot(
+        unitId = adMobManager.bannerUnitId,
+        sdkReady = adsSdkReady,
+        onReservedHeightChanged = { bannerHeight = it },
         modifier = Modifier
           .align(Alignment.BottomCenter)
-          .fillMaxWidth()
           .windowInsetsPadding(navBottomInset)
-          .height(60.dp)
-          .background(Color(0xFF4B5563))
-          .testTag("test_banner_ad"),
-        contentAlignment = Alignment.Center
-      ) {
-        Text("Test Banner Ad", color = Color(0xFFF3F4F6), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-      }
+      )
     }
 
     // Active Modals
@@ -727,12 +764,13 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
       is ActiveModal.Win -> WinConfettiOverlay(
         stars = m.result.stars,
         baseCoins = m.baseCoins,
-        adsEnabled = adConfig.adsEnabled,
+        adsEnabled = adConfig.rewardedEnabled,
         coinsDoubled = m.doubled,
         onPlayStar = { idx -> audio.playStar(idx) },
         onDoubleCoins = {
           requestRewarded {
-            save = storage.addCoins(m.baseCoins)
+            val extra = m.baseCoins * (GameConfig.WIN_AD_MULTIPLIER - 1).coerceAtLeast(1)
+            save = storage.addCoins(extra)
             audio.playCoin()
             modal = m.copy(doubled = true)
           }
@@ -774,8 +812,10 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
               Text("+$base", color = Color(0xFFFFE285), fontSize = 24.sp, fontWeight = FontWeight.Black)
             }
             Spacer(Modifier.height(20.dp))
-            if (adConfig.adsEnabled) {
-              AdPillButton("Claim x3 (+${base * 3})", onClick = {
+            if (adConfig.rewardedEnabled) {
+              AdPillButton(
+                "Claim x${GameConfig.DAILY_AD_MULTIPLIER} (+${base * GameConfig.DAILY_AD_MULTIPLIER})",
+                onClick = {
                 requestRewarded {
                   val gained = storage.claimDailyReward(GameConfig.DAILY_AD_MULTIPLIER)
                   save = storage.get()
@@ -800,7 +840,7 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
       ActiveModal.SpinWheel -> SpinWheelModal(
         freeSpinAvailable = storage.isFreeSpinAvailable(),
         bonusSpins = save.bonusSpins,
-        adsEnabled = adConfig.adsEnabled,
+        adsEnabled = adConfig.rewardedEnabled,
         onConsumeAndAward = { prize ->
           save = storage.consumeSpinAndAward(prize)
           if (prize.undos > 0) {
@@ -848,7 +888,7 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Text("Get +${GameConfig.UNDO_PACK_AMOUNT} undos to keep sorting.", color = Color(0xB8E2E8FF), fontSize = 15.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(18.dp))
-        if (adConfig.adsEnabled) {
+        if (adConfig.rewardedEnabled) {
           AdPillButton("+${GameConfig.UNDO_PACK_AMOUNT} Undos", onClick = {
             requestRewarded {
               boardController.addUndos(GameConfig.UNDO_PACK_AMOUNT)
@@ -876,7 +916,7 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Text("Add one empty tube to this level (once per level).", color = Color(0xB8E2E8FF), fontSize = 15.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(18.dp))
-        if (adConfig.adsEnabled) {
+        if (adConfig.rewardedEnabled) {
           AdPillButton("Add +1 Tube", onClick = {
             requestRewarded { modal = ActiveModal.None; boardController.addExtraTube() }
           }, modifier = Modifier.fillMaxWidth())
@@ -898,7 +938,7 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Text("Highlight the next smart move or skip this level.", color = Color(0xB8E2E8FF), fontSize = 15.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(18.dp))
-        if (adConfig.adsEnabled) {
+        if (adConfig.rewardedEnabled) {
           AdPillButton("Free Hint", onClick = {
             requestRewarded { modal = ActiveModal.None; boardController.showHint() }
           }, modifier = Modifier.fillMaxWidth())
@@ -913,10 +953,10 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
         }, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(10.dp))
         SecondaryPillButton(
-          text = if (adConfig.adsEnabled) "Skip Level (Ad)" else "Skip (${GameConfig.COIN_SKIP_LEVEL})",
+          text = if (adConfig.rewardedEnabled) "Skip Level (Ad)" else "Skip (${GameConfig.COIN_SKIP_LEVEL})",
           icon = Icons.Filled.SkipNext,
           onClick = {
-            if (adConfig.adsEnabled) {
+            if (adConfig.rewardedEnabled) {
               requestRewarded {
                 save = storage.recordWin(boardController.mode.id, boardController.level, 1, 0)
                 modal = ActiveModal.None
@@ -949,7 +989,7 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
         }, modifier = Modifier.fillMaxWidth())
         if (!boardController.extraTubeUsed) {
           Spacer(Modifier.height(10.dp))
-          if (adConfig.adsEnabled) {
+          if (adConfig.rewardedEnabled) {
             AdPillButton("+1 Extra Tube", onClick = {
               requestRewarded { modal = ActiveModal.None; boardController.addExtraTube() }
             }, modifier = Modifier.fillMaxWidth())
@@ -970,7 +1010,7 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Text("Grab +${GameConfig.RUSH_AD_BONUS_SEC} seconds or retry the level.", color = Color(0xB8E2E8FF), fontSize = 15.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(18.dp))
-        if (adConfig.adsEnabled) {
+        if (adConfig.rewardedEnabled) {
           AdPillButton("+${GameConfig.RUSH_AD_BONUS_SEC} s", onClick = {
             requestRewarded { modal = ActiveModal.None; boardController.addTimeSeconds(GameConfig.RUSH_AD_BONUS_SEC) }
           }, modifier = Modifier.fillMaxWidth())
@@ -994,7 +1034,7 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
         Text("Privacy Policy", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
         Spacer(Modifier.height(10.dp))
         Text(
-          text = "Color Sort Mania works 100% offline. Your levels, coins, stars, and settings are stored only on your device. We do not collect, track, or share any personal data.",
+          text = "Your levels, coins, stars, and settings are stored locally on your device. This app uses Google AdMob to display banner, interstitial, and rewarded ads, which may process device advertising identifiers according to Google's Privacy Policy.",
           color = Color(0xD8E2E8FF),
           fontSize = 14.5.sp,
           lineHeight = 20.sp,
@@ -1075,10 +1115,6 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
       }
     }
 
-    // Interstitial / Rewarded Test Ad Overlay
-    pendingAd?.let { ad ->
-      AdOverlayDialog(isRewarded = ad.isRewarded, onFinish = ad.onResult)
-    }
   }
 }
 

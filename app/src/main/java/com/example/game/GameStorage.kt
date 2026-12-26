@@ -15,7 +15,7 @@ data class GameSettings(
 )
 
 data class SaveData(
-  val coins: Int = 120,
+  val coins: Int = RemoteConfigStore.current.coinConfig.startingCoins,
   val lastMode: String = "classic",
   val currentLevel: Map<String, Int> = GameConfig.MODES.associate { it.id to 1 },
   val stars: Map<String, Map<Int, Int>> = GameConfig.MODES.associate { it.id to emptyMap() },
@@ -35,7 +35,10 @@ data class SaveData(
   val competitionClaimedDates: Map<String, String> = emptyMap(),
   val competitionBestMoves: Map<String, Int> = emptyMap(),
   val winsSinceInterstitial: Int = 0,
-  val lastInterstitialAt: Long = 0L
+  val lastInterstitialAt: Long = 0L,
+  val adCountDate: String = "",
+  val interstitialsShownToday: Int = 0,
+  val rewardedShownToday: Int = 0
 )
 
 class GameStorage(context: Context) {
@@ -275,29 +278,89 @@ class GameStorage(context: Context) {
     return state
   }
 
+  private fun syncedAdCountsToday(): Pair<Int, Int> {
+    val today = todayKey()
+    return if (state.adCountDate == today) {
+      state.interstitialsShownToday to state.rewardedShownToday
+    } else {
+      0 to 0
+    }
+  }
+
+  fun canShowRewardedToday(config: AdConfig = GameConfig.AD_DEFAULTS): Boolean {
+    if (!config.adsEnabled || !config.rewardedEnabled) return false
+    if (config.maxRewardedPerDay <= 0) return true
+    val (_, rewardedToday) = syncedAdCountsToday()
+    return rewardedToday < config.maxRewardedPerDay
+  }
+
+  fun recordRewardedShown() {
+    val today = todayKey()
+    val (interToday, rewardedToday) = syncedAdCountsToday()
+    state = state.copy(
+      adCountDate = today,
+      interstitialsShownToday = interToday,
+      rewardedShownToday = rewardedToday + 1
+    )
+    persist()
+  }
+
   fun recordInterstitialWinAndShouldShow(
     completedLevel: Int,
     lastRewardedAtMs: Long,
     config: AdConfig = GameConfig.AD_DEFAULTS
   ): Boolean {
-    if (!config.adsEnabled) return false
+    if (!config.adsEnabled || !config.interstitialEnabled) return false
     val now = System.currentTimeMillis()
-    if (lastRewardedAtMs > 0L && now - lastRewardedAtMs < 30_000L) return false
+    val today = todayKey()
+    val (interToday, rewardedToday) = syncedAdCountsToday()
+
+    if (lastRewardedAtMs > 0L && now - lastRewardedAtMs < config.gapAfterRewardedSec * 1000L) {
+      return false
+    }
 
     val wins = state.winsSinceInterstitial + 1
-    state = state.copy(winsSinceInterstitial = wins)
+    val dailyLimitHit = config.maxInterstitialsPerDay > 0 && interToday >= config.maxInterstitialsPerDay
+    val gapNotMet = state.lastInterstitialAt > 0L &&
+      now - state.lastInterstitialAt < config.interstitialMinGapSec * 1000L
 
-    if (completedLevel < config.firstInterstitialLevel ||
+    if (dailyLimitHit ||
+      completedLevel < config.firstInterstitialLevel ||
       wins < config.interstitialEvery ||
-      (state.lastInterstitialAt > 0L && now - state.lastInterstitialAt < config.interstitialMinGapSec * 1000L)
+      gapNotMet
     ) {
+      state = state.copy(
+        winsSinceInterstitial = wins,
+        adCountDate = today,
+        interstitialsShownToday = interToday,
+        rewardedShownToday = rewardedToday
+      )
       persist()
       return false
     }
 
-    state = state.copy(winsSinceInterstitial = 0, lastInterstitialAt = now)
+    // Counter resets & daily count increments only when interstitial actually shows.
+    state = state.copy(
+      winsSinceInterstitial = wins,
+      adCountDate = today,
+      interstitialsShownToday = interToday,
+      rewardedShownToday = rewardedToday
+    )
     persist()
     return true
+  }
+
+  fun recordInterstitialShown() {
+    val today = todayKey()
+    val (interToday, rewardedToday) = syncedAdCountsToday()
+    state = state.copy(
+      winsSinceInterstitial = 0,
+      lastInterstitialAt = System.currentTimeMillis(),
+      adCountDate = today,
+      interstitialsShownToday = interToday + 1,
+      rewardedShownToday = rewardedToday
+    )
+    persist()
   }
 
   fun resetAll(): SaveData {
@@ -408,7 +471,10 @@ class GameStorage(context: Context) {
         competitionClaimedDates = compDates,
         competitionBestMoves = compBest,
         winsSinceInterstitial = obj.optInt("winsSinceInterstitial", 0).coerceAtLeast(0),
-        lastInterstitialAt = obj.optLong("lastInterstitialAt", 0L).coerceAtLeast(0L)
+        lastInterstitialAt = obj.optLong("lastInterstitialAt", 0L).coerceAtLeast(0L),
+        adCountDate = obj.optString("adCountDate", ""),
+        interstitialsShownToday = obj.optInt("interstitialsShownToday", 0).coerceAtLeast(0),
+        rewardedShownToday = obj.optInt("rewardedShownToday", 0).coerceAtLeast(0)
       )
     }.getOrElse { SaveData(inviteCode = generateInviteCode()) }
   }
@@ -432,6 +498,9 @@ class GameStorage(context: Context) {
         put("competitionBestMoves", JSONObject().apply { state.competitionBestMoves.forEach { (k, v) -> put(k, v) } })
         put("winsSinceInterstitial", state.winsSinceInterstitial)
         put("lastInterstitialAt", state.lastInterstitialAt)
+        put("adCountDate", state.adCountDate)
+        put("interstitialsShownToday", state.interstitialsShownToday)
+        put("rewardedShownToday", state.rewardedShownToday)
 
         put("unlockedSkins", JSONArray().apply { state.unlockedSkins.forEach { put(it) } })
         put("currentLevel", JSONObject().apply { state.currentLevel.forEach { (k, v) -> put(k, v) } })

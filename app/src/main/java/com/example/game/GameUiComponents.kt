@@ -355,7 +355,8 @@ fun WinConfettiOverlay(
     }
   }
   LaunchedEffect(baseCoins, coinsDoubled) {
-    val target = if (coinsDoubled) baseCoins * 2 else baseCoins
+    val mult = GameConfig.WIN_AD_MULTIPLIER.coerceAtLeast(2)
+    val target = if (coinsDoubled) baseCoins * mult else baseCoins
     while (shownCoins < target) {
       shownCoins = (shownCoins + maxOf(1, target / 18)).coerceAtMost(target)
       delay(30L)
@@ -427,7 +428,8 @@ fun WinConfettiOverlay(
       TactilePillButton("NEXT LEVEL", onClick = onNext, modifier = Modifier.fillMaxWidth(), tag = "win_next_button")
       if (adsEnabled && !coinsDoubled) {
         Spacer(Modifier.height(10.dp))
-        AdPillButton("x2 Coins (+$baseCoins)", onClick = onDoubleCoins, modifier = Modifier.fillMaxWidth(), tag = "win_x2_ad_button")
+        val mult = GameConfig.WIN_AD_MULTIPLIER.coerceAtLeast(2)
+        AdPillButton("x$mult Coins (+${baseCoins * (mult - 1)})", onClick = onDoubleCoins, modifier = Modifier.fillMaxWidth(), tag = "win_x2_ad_button")
       }
       Spacer(Modifier.height(10.dp))
       SecondaryPillButton("Replay", onClick = onReplay, modifier = Modifier.fillMaxWidth(), tag = "win_replay_button")

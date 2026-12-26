@@ -66,9 +66,21 @@ data class DifficultyRow(
 
 data class AdConfig(
   val adsEnabled: Boolean = true,
+  val bannerEnabled: Boolean = true,
+  val interstitialEnabled: Boolean = true,
+  val rewardedEnabled: Boolean = true,
+  val useTestAdsInDebug: Boolean = true,
+  val bannerUnitId: String = "ca-app-pub-9383727861110533/5474063077",
+  val interstitialUnitId: String = "ca-app-pub-9383727861110533/8570999703",
+  val rewardedUnitId: String = "ca-app-pub-9383727861110533/1503028477",
   val interstitialEvery: Int = 3,
   val interstitialMinGapSec: Int = 90,
-  val firstInterstitialLevel: Int = 3
+  val firstInterstitialLevel: Int = 3,
+  val gapAfterRewardedSec: Int = 30,
+  val maxInterstitialsPerDay: Int = 15,
+  val maxRewardedPerDay: Int = 20,
+  val maxInterstitialsPerSession: Int = 0,
+  val maxRewardedPerSession: Int = 0
 )
 
 data class SpinReward(
@@ -96,22 +108,22 @@ object GameConfig {
   const val SAVE_KEY = "csm_save_v1"
   const val TUBE_CAPACITY = 4
   const val MAX_LEVEL = 1000
-  const val FREE_UNDOS_PER_LEVEL = 5
+  val FREE_UNDOS_PER_LEVEL: Int get() = RemoteConfigStore.current.coinConfig.freeUndosPerLevel
 
-  // Coin economy & prices
-  const val COIN_WIN_BASE = 10
-  const val COIN_WIN_PER_STAR = 5
-  const val COIN_DAILY_REWARD = 50
-  const val DAILY_AD_MULTIPLIER = 3
-  const val WIN_AD_MULTIPLIER = 2
-  const val COIN_SKIN_UNLOCK = 300
-  const val COIN_UNDO_PACK = 50
-  const val UNDO_PACK_AMOUNT = 5
-  const val COIN_EXTRA_TUBE = 100
-  const val COIN_HINT = 40
-  const val COIN_SKIP_LEVEL = 150
-  const val COIN_REVEAL_ALL = 80
-  const val COIN_TIME_BONUS = 60
+  // Coin economy & prices (live-synced from GitHub game_config.json; defaults in GameControls.kt)
+  val COIN_WIN_BASE: Int get() = RemoteConfigStore.current.coinConfig.winBase
+  val COIN_WIN_PER_STAR: Int get() = RemoteConfigStore.current.coinConfig.winPerStar
+  val COIN_DAILY_REWARD: Int get() = RemoteConfigStore.current.coinConfig.dailyReward
+  val DAILY_AD_MULTIPLIER: Int get() = RemoteConfigStore.current.coinConfig.dailyAdMultiplier
+  val WIN_AD_MULTIPLIER: Int get() = RemoteConfigStore.current.coinConfig.winAdMultiplier
+  val COIN_SKIN_UNLOCK: Int get() = RemoteConfigStore.current.coinConfig.skinUnlock
+  val COIN_UNDO_PACK: Int get() = RemoteConfigStore.current.coinConfig.undoPack
+  val UNDO_PACK_AMOUNT: Int get() = RemoteConfigStore.current.coinConfig.undoPackAmount
+  val COIN_EXTRA_TUBE: Int get() = RemoteConfigStore.current.coinConfig.extraTube
+  val COIN_HINT: Int get() = RemoteConfigStore.current.coinConfig.hint
+  val COIN_SKIP_LEVEL: Int get() = RemoteConfigStore.current.coinConfig.skipLevel
+  val COIN_REVEAL_ALL: Int get() = RemoteConfigStore.current.coinConfig.revealAll
+  val COIN_TIME_BONUS: Int get() = RemoteConfigStore.current.coinConfig.timeBonus
 
   // Time Rush tuning
   const val RUSH_BASE_SEC = 60
@@ -119,16 +131,16 @@ object GameConfig {
   const val RUSH_MAX_START_SEC = 135
   const val RUSH_TUBE_BONUS_SEC = 3
   const val RUSH_COMBO_WINDOW_SEC = 6f
-  const val RUSH_AD_BONUS_SEC = 15
+  val RUSH_AD_BONUS_SEC: Int get() = RemoteConfigStore.current.coinConfig.rushAdBonusSec
   const val RUSH_STAR3_RATIO = 0.45f
   const val RUSH_STAR2_RATIO = 0.20f
 
   // Daily Streak (Day 1..7)
-  val DAILY_STREAK_REWARDS: List<Int> = listOf(30, 50, 75, 100, 140, 190, 300)
+  val DAILY_STREAK_REWARDS: List<Int> get() = RemoteConfigStore.current.coinConfig.dailyStreakRewards
 
   // Invite Friends
-  const val INVITE_BONUS_COINS = 100
-  const val MAX_INVITE_REWARDS = 5
+  val INVITE_BONUS_COINS: Int get() = RemoteConfigStore.current.coinConfig.inviteBonusCoins
+  val MAX_INVITE_REWARDS: Int get() = RemoteConfigStore.current.coinConfig.maxInviteRewards
 
   // Daily Spin Wheel (8 balanced segments)
   val SPIN_REWARDS: List<SpinReward> = listOf(
@@ -149,7 +161,7 @@ object GameConfig {
     CompetitionTier(id = "gold", name = "Gold Cup", modeId = "mystery", level = 24, targetMoves = 30, rewardCoins = 350, color = Color(0xFFFFD60A))
   )
 
-  val AD_DEFAULTS = AdConfig()
+  val AD_DEFAULTS: AdConfig get() = RemoteConfigStore.current.adConfig
 
   val ITEM_COLORS: List<ItemColorSpec> = listOf(
     ItemColorSpec(0, "Red", Color(0xFFFF3B5C), Color(0xFFFF8599), Color(0xFFB51737), ItemSymbol.CIRCLE, GemCut.DIAMOND, false),

@@ -1,0 +1,42 @@
+{
+  "configVersion": 1,
+  "ads": {
+    "adsEnabled": true,
+    "bannerEnabled": true,
+    "interstitialEnabled": true,
+    "rewardedEnabled": true,
+    "useTestAdsInDebug": true,
+    "bannerUnitId": "ca-app-pub-9383727861110533/5474063077",
+    "interstitialUnitId": "ca-app-pub-9383727861110533/8570999703",
+    "rewardedUnitId": "ca-app-pub-9383727861110533/1503028477",
+    "firstInterstitialLevel": 3,
+    "interstitialEveryNWins": 3,
+    "interstitialMinGapSec": 90,
+    "gapAfterRewardedSec": 30,
+    "maxInterstitialsPerDay": 15,
+    "maxRewardedPerDay": 20,
+    "maxInterstitialsPerSession": 0,
+    "maxRewardedPerSession": 0
+  },
+  "coins": {
+    "startingCoins": 120,
+    "winBase": 10,
+    "winPerStar": 5,
+    "winAdMultiplier": 2,
+    "dailyReward": 50,
+    "dailyAdMultiplier": 3,
+    "dailyStreakRewards": [30, 50, 75, 100, 140, 190, 300],
+    "inviteBonusCoins": 100,
+    "maxInviteRewards": 5,
+    "skinUnlock": 300,
+    "undoPack": 50,
+    "undoPackAmount": 5,
+    "freeUndosPerLevel": 5,
+    "extraTube": 100,
+    "hint": 40,
+    "skipLevel": 150,
+    "revealAll": 80,
+    "timeBonus": 60,
+    "rushAdBonusSec": 15
+  }
+}
