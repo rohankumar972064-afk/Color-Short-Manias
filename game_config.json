@@ -2,7 +2,7 @@
   "configVersion": 1,
   "ads": {
     "adsEnabled": true,
-    "bannerEnabled": true,
+    "bannerEnabled": false,
     "interstitialEnabled": true,
     "rewardedEnabled": true,
     "useTestAdsInDebug": false,
