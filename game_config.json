@@ -1,10 +1,10 @@
 {
   "configVersion": 1,
   "ads": {
-    "adsEnabled": true,
+    "adsEnabled": false,
     "bannerEnabled": false,
-    "interstitialEnabled": true,
-    "rewardedEnabled": true,
+    "interstitialEnabled": false,
+    "rewardedEnabled": false,
     "useTestAdsInDebug": false,
     "bannerUnitId": "ca-app-pub-9383727861110533/5474063077",
     "interstitialUnitId": "ca-app-pub-9383727861110533/8570999703",
