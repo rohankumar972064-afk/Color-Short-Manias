@@ -748,7 +748,7 @@ private fun ColorSortManiaApp(onExit: () -> Unit) {
     // Bottom AdMob Banner slot (controlled from GameControls.BANNER_AD_ENABLED)
     if (bannerVisible && adConfig.bannerEnabled) {
       AdMobBannerSlot(
-        unitId = adMobManager.bannerUnitId,
+        unitId = adMobManager.resolveBannerUnitId(adConfig),
         sdkReady = adsSdkReady,
         onReservedHeightChanged = { bannerHeight = it },
         modifier = Modifier

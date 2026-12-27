@@ -86,8 +86,11 @@ class AdMobManager(
   private val _sdkInitialized = MutableStateFlow(false)
   val sdkInitialized: StateFlow<Boolean> = _sdkInitialized.asStateFlow()
 
+  fun resolveBannerUnitId(activeConfig: AdConfig): String =
+    if (BuildConfig.DEBUG && activeConfig.useTestAdsInDebug) TEST_BANNER_UNIT_ID else activeConfig.bannerUnitId
+
   val bannerUnitId: String
-    get() = if (BuildConfig.DEBUG && config.useTestAdsInDebug) TEST_BANNER_UNIT_ID else config.bannerUnitId
+    get() = resolveBannerUnitId(config)
   val interstitialUnitId: String
     get() = if (BuildConfig.DEBUG && config.useTestAdsInDebug) TEST_INTERSTITIAL_UNIT_ID else config.interstitialUnitId
   val rewardedUnitId: String
